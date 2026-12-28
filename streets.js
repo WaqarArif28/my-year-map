@@ -1,7 +1,15 @@
 // Detailed street maps from OpenFreeMap, drawn by MapLibre on a hidden canvas and copied into each frame.
 const CSS_W = 432, CSS_H = 768, OFFSET = 1 + Math.log2(1080 / CSS_W);
 const NAMES = ['coalesce', ['get', 'name_en'], ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']];
-let lib, map, current, box;
+let lib, map, current, box, hidden = [], applied = '';
+// the reel labels visited cities itself, so the map leaves those names out
+export function hideNames(names) { hidden = [...new Set(names.flatMap(n => [n, n.replace(/ City$/, '')]))]; applyHidden(); }
+function applyHidden() {
+  const k = current + hidden.join('|'); if (!map || k === applied || !map.style?._loaded) return; applied = k;
+  const own = ['to-string', NAMES];
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && l['source-layer'] === 'place') map.setLayoutProperty(l.id, 'text-field', ['case', ['in', own, ['literal', hidden]], '', own]);
+}
+const styled = () => new Promise(r => { const t = setTimeout(() => r(false), 12000); map.once('style.load', () => { clearTimeout(t); r(true); }); });
 function library() {
   return lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'maplibre.js'; s.onload = () => ok(window.maplibregl); s.onerror = () => { lib = null; no(Error('map')); }; document.head.append(s); });
 }
@@ -18,7 +26,7 @@ async function style(name) {
 export async function openStreets(name) {
   if (map && current === name) return;
   const [ml, st] = await Promise.all([library(), style(name)]);
-  if (map) { map.setStyle(st, { diff: false }); current = name; return settle(12000); }
+  if (map) { const ok = styled(); map.setStyle(st, { diff: false }); current = name; await ok; applied = ''; return applyHidden(); }
   box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
   box.style.cssText = `position:fixed;left:-3000px;top:0;width:${CSS_W}px;height:${CSS_H}px;overflow:hidden;pointer-events:none`;
   document.body.append(box);
@@ -27,8 +35,7 @@ export async function openStreets(name) {
   } catch (e) { box.remove(); map = null; throw Error('map'); }
   current = name;
   map.on('error', () => {});
-  await settle(12000);
-  if (!map.isStyleLoaded()) { map.remove(); box.remove(); map = null; current = null; throw Error('map'); }
+  if (await styled()) applyHidden(); else { map.remove(); box.remove(); map = null; current = null; throw Error('map'); }
 }
 export const streetsOpen = name => !!map && current === name;
 export const streetsSharp = on => { if (map) map.setPixelRatio(on ? 2.5 : 1.25); };
