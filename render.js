@@ -1,5 +1,5 @@
 import { pickStops } from './geo.js';
-import { drawStreets, streetsReady } from './streets.js';
+import { drawStreets, hideNames, streetsReady } from './streets.js';
 export const W = 1080, H = 1920, FPS = 30;
 const INTRO = 1.8, OUTRO = 3.6;
 const FONT = 'Overpass, "Helvetica Neue", Arial, sans-serif';
@@ -85,6 +85,7 @@ export class Reel {
     const live = !!STYLES[this.opt.style].live, staying = path.some(p => p.day != null);
     this.live = live;
     this.stops = pickStops(this.trip.stops, staying ? Math.floor((J / 0.8 + 1) / 2) : Math.floor(J / (live ? 1.05 : 0.75)) + 1);
+    if (live) hideNames(this.stops.map(s => s.city?.name).filter(Boolean));
     const legs = [];
     for (let i = 1; i < this.stops.length; i++) {
       const a = this.stops[i - 1].i, b = this.stops[i].i;
