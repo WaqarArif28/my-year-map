@@ -109,7 +109,9 @@ function typed() {
 
 /* ---------- look and sound ---------- */
 const stop = () => { if (audio) { audio.src.onended = null; try { audio.src.stop(); } catch {} audio.ctx.close(); audio = null; } $('play').textContent = 'Play with sound'; };
-$('style').addEventListener('pick', () => { if (S.style === 'trails' && S.color !== 'legs') $('color').querySelector('[data-v=legs]').click(); if (S.timeline && S.mode === 'file') useTimeline(true); else rebuild(); if (liveStyle(S.style)) streets(); else if (SAT.has(S.style)) checkTiles(); else say($('makeMsg'), ''); });
+$('style').addEventListener('pick', () => { if (S.style === 'trails' && S.color !== 'legs') $('color').querySelector('[data-v=legs]').click(); if (S.timeline && S.mode === 'file') useTimeline(true); else rebuild(); fineCoast(); if (liveStyle(S.style)) streets(); else if (SAT.has(S.style)) checkTiles(); else say($('makeMsg'), ''); });
+let coast;
+const fineCoast = () => { if (!liveStyle(S.style)) coast ||= loadMap('high').catch(() => { coast = null; }); };
 async function streets() {
   const want = S.style, name = liveStyle(want); if (streetsOpen(name)) return true;
   say($('mapMsg'), 'Loading the street map.');
@@ -208,6 +210,10 @@ $('save').onclick = () => count('reel-downloaded');
 $('share').onclick = () => { count('reel-shared'); navigator.share({ files: [file] }).catch(() => {}); };
 
 /* ---------- start ---------- */
+if (/Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent)) {
+  const n = document.createElement('p'); n.textContent = 'To save your reel, tap the menu dots at the top and choose Open in external browser.';
+  n.style.cssText = 'margin:0;padding:14px 18px;background:#ffc629;color:#12261d;font-weight:700'; document.body.prepend(n);
+}
 if (/Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent)) say($('makeMsg'), 'To save your reel, open this page in Safari or Chrome instead of inside the app.', true);
 try {
   const [c] = await Promise.all([loadCities(), loadMap('low'), document.fonts.load('800 40px Overpass'), document.fonts.load('500 40px Overpass')]);
@@ -227,5 +233,5 @@ try {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; clock = reel.duration - 1; paint(); }
   requestAnimationFrame(loop);
   if (liveStyle(S.style)) streets();
-  loadMap('high').catch(() => {});
+  fineCoast();
 } catch (e) { console.error(e); say($('fileMsg'), 'The map did not load. Refresh the page.', true); }
