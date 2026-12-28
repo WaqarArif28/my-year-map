@@ -1,13 +1,19 @@
 import { loadCities, searchCities, country, parseTimeline, tripFromTimeline, tripFromCities } from './geo.js';
-import { Reel, loadMap, setCities, tileState, W, H, FPS } from './render.js';
+import { Reel, liveStyle, loadMap, setCities, tileState, W, H, FPS } from './render.js';
+import { openStreets, streetsOpen, streetsSharp } from './streets.js';
 import { compose, decode, mix, speak } from './sound.js';
 
 const $ = id => document.getElementById(id);
-const S = { mode: 'file', trip: null, demo: true, timeline: null, list: [], style: 'atlas', color: '#e5243b', music: 'drive', song: null, voice: null, voiceKey: '', edited: false };
+// anonymous counts only: never cities, routes, files or titles
+const count = name => { try { window.goatcounter?.count?.({ path: name, title: name, event: true }); } catch {} };
+let typedOnce = false;
+const S = { mode: 'file', trip: null, demo: true, timeline: null, list: [], style: 'streets', color: 'legs', music: 'drive', song: null, voice: null, voiceKey: '', edited: false };
 const view = $('view'), vc = view.getContext('2d');
 let reel, demoTrip, clock = 0, last = 0, playing = true, busy = false, audio = null;
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const say = (el, t, bad) => { el.textContent = t; el.classList.toggle('bad', !!bad); };
+
+const SAT = new Set(['satellite', 'trails']);
 
 /* ---------- choices ---------- */
 function chips(id, items, key, paint) {
@@ -18,8 +24,8 @@ function chips(id, items, key, paint) {
     $(id).append(b);
   }
 }
-chips('style', [['atlas', 'Classic', 'linear-gradient(135deg,#b5dbe8 50%,#f2f3e6 50%)'], ['satellite', 'Satellite', 'linear-gradient(135deg,#0a1a33 50%,#4d6b3a 50%)'], ['night', 'Night', 'linear-gradient(135deg,#0d2440 50%,#2a5078 50%)'], ['neon', 'Neon', 'linear-gradient(135deg,#0c0720 50%,#5b3fd6 50%)'], ['vintage', 'Old paper', 'linear-gradient(135deg,#cdb98f 50%,#ead9b0 50%)']], 'style', (b, l, bg) => { const i = document.createElement('i'); i.style.background = bg; b.append(i, l); });
-chips('color', [['#e5243b', 'Red'], ['#1f6fe5', 'Blue'], ['#ffb800', 'Yellow'], ['#ff3fa4', 'Pink'], ['#00c2a8', 'Teal'], ['months', 'A new color each month']], 'color', (b, l) => { b.setAttribute('aria-label', l); b.title = l; b.style.setProperty('--c', b.dataset.v === 'months' ? 'conic-gradient(#e5243b,#f7a80d,#5fb336,#12a5b8,#4a56d6,#c936b4,#e5243b)' : b.dataset.v); });
+chips('style', [['streets', 'Streets', 'linear-gradient(135deg,#f8f4ee 40%,#ffd38a 40% 55%,#f8f4ee 55% 70%,#a9cdf0 70%)'], ['nightstreets', 'Night streets', 'linear-gradient(135deg,#0c1626 40%,#7f9cc4 40% 52%,#0c1626 52% 70%,#24344d 70%)'], ['trails', 'Color trails', 'linear-gradient(135deg,#0a1a33 35%,#ff3b5c 35% 50%,#ffd21f 50% 65%,#2ee6a6 65% 80%,#33a7ff 80%)'], ['atlas', 'Classic', 'linear-gradient(135deg,#b5dbe8 50%,#f2f3e6 50%)'], ['satellite', 'Satellite', 'linear-gradient(135deg,#0a1a33 50%,#4d6b3a 50%)'], ['night', 'Night', 'linear-gradient(135deg,#0d2440 50%,#2a5078 50%)'], ['neon', 'Neon', 'linear-gradient(135deg,#0c0720 50%,#5b3fd6 50%)'], ['vintage', 'Old paper', 'linear-gradient(135deg,#cdb98f 50%,#ead9b0 50%)']], 'style', (b, l, bg) => { const i = document.createElement('i'); i.style.background = bg; b.append(i, l); });
+chips('color', [['legs', 'A new color for every trip'], ['#e5243b', 'Red'], ['#1f6fe5', 'Blue'], ['#ffb800', 'Yellow'], ['#ff3fa4', 'Pink'], ['#00c2a8', 'Teal'], ['months', 'A new color each month']], 'color', (b, l) => { b.setAttribute('aria-label', l); b.title = l; b.style.setProperty('--c', b.dataset.v === 'legs' ? 'linear-gradient(135deg,#ff3b5c 25%,#ffd21f 25% 50%,#2ee6a6 50% 75%,#33a7ff 75%)' : b.dataset.v === 'months' ? 'conic-gradient(#e5243b,#f7a80d,#5fb336,#12a5b8,#4a56d6,#c936b4,#e5243b)' : b.dataset.v); });
 chips('music', [['drive', 'Highway'], ['dance', 'Dance'], ['sunrise', 'Sunrise'], ['lofi', 'Lo-fi'], ['epic', 'Epic'], ['drums', 'Drums'], ['desert', 'Desert'], ['drift', 'Calm'], ['none', 'No music']], 'music', (b, l) => b.append(l));
 
 /* ---------- trip ---------- */
@@ -36,14 +42,14 @@ function autoScript() {
   const t = S.trip || demoTrip, names = [...new Set(reel.stops.map(s => s.city?.name).filter(Boolean))], pick = names.slice(1, 5);
   const v = $('unit').value === 'mi' ? t.total * 0.621371 : t.total, n = v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v), u = $('unit').value === 'mi' ? 'miles' : 'kilometers';
   const list = pick.length > 1 ? pick.slice(0, -1).join(', ') + ' and ' + pick.at(-1) : pick[0];
-  return `This was my year on the map. ${list ? `I started in ${names[0]}, then went to ${list}.` : `I spent it in ${names[0] || 'one place'}.`} That is ${n} ${u}, ${t.cities} ${t.cities === 1 ? 'city' : 'cities'} and ${t.countries} ${t.countries === 1 ? 'country' : 'countries'}.`;
+  return `This was my year on the map. ${list ? `I started in ${names[0]}, then went to ${list}.` : `I spent it in ${names[0] || 'one place'}.`} That is ${n} ${u} and ${t.cities} ${t.cities === 1 ? 'city' : 'cities'}${t.countries > 1 ? ` in ${t.countries} countries` : ''}.`;
 }
-function useTimeline() {
-  const y = +$('year').value, trip = tripFromTimeline(S.timeline, y);
+function useTimeline(keep) {
+  const y = +$('year').value, trip = tripFromTimeline(S.timeline, y, { detail: !!liveStyle(S.style), hideHome: $('hideHome').checked });
   if (!trip) return say($('fileMsg'), `There is not enough travel in ${y} to draw a route. Try another year or type your cities.`, true);
-  S.trip = trip; $('title').value = `My ${y}`;
-  say($('fileMsg'), `Found ${trip.cities} ${trip.cities === 1 ? 'city' : 'cities'} in ${trip.countries} ${trip.countries === 1 ? 'country' : 'countries'}.`);
-  rebuild(true);
+  S.trip = trip; if (keep !== true) $('title').value = `My ${y}`; $('homeRow').hidden = !liveStyle(S.style);
+  say($('fileMsg'), `Found ${trip.cities} ${trip.cities === 1 ? 'city' : 'cities'}${trip.countries > 1 ? ` in ${trip.countries} countries` : ''}.`);
+  rebuild(keep !== true);
 }
 async function readFile(f) {
   if (!f) return;
@@ -56,11 +62,12 @@ async function readFile(f) {
     if (!tl.pts.length) throw Error('No places in this file. Timeline may have been switched off. You can type your cities instead.');
     S.timeline = tl; $('year').replaceChildren(...tl.years.map(y => new Option(y, y)));
     if (tl.years.includes(2026)) $('year').value = 2026;
-    $('yearRow').hidden = tl.years.length < 2; useTimeline();
-  } catch (e) { say($('fileMsg'), e.message, true); }
+    $('yearRow').hidden = tl.years.length < 2; useTimeline(); count('trip-file-opened');
+  } catch (e) { say($('fileMsg'), e.message, true); count('trip-file-failed'); }
 }
 $('file').onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
-$('year').onchange = useTimeline;
+$('year').onchange = () => useTimeline();
+$('hideHome').onchange = () => useTimeline(true);
 const drop = $('drop');
 drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
@@ -97,13 +104,19 @@ function typed() {
     x.textContent = '×'; x.setAttribute('aria-label', `Remove ${s.city.name}`); x.onclick = () => { S.list.splice(i, 1); typed(); };
     li.append(b, m, up, x); return li;
   }));
-  S.trip = new Set(S.list.map(s => s.city)).size > 1 ? tripFromCities(S.list, 2026) : null; rebuild(true);
+  S.trip = new Set(S.list.map(s => s.city)).size > 1 ? tripFromCities(S.list, 2026) : null; if (S.trip && !typedOnce) { typedOnce = true; count('trip-typed'); } rebuild(true);
 }
 
 /* ---------- look and sound ---------- */
 const stop = () => { if (audio) { audio.src.onended = null; try { audio.src.stop(); } catch {} audio.ctx.close(); audio = null; } $('play').textContent = 'Play with sound'; };
-$('style').addEventListener('pick', () => { rebuild(); if (S.style === 'satellite') checkTiles(); else say($('makeMsg'), ''); });
-async function checkTiles() { await reel.ready(clock); if (S.style === 'satellite' && !tileState.loaded) { $('style').querySelector('[data-v=night]').click(); say($('makeMsg'), 'Satellite pictures are not loading right now, so the map switched to Night.', true); } }
+$('style').addEventListener('pick', () => { if (S.style === 'trails' && S.color !== 'legs') $('color').querySelector('[data-v=legs]').click(); if (S.timeline && S.mode === 'file') useTimeline(true); else rebuild(); if (liveStyle(S.style)) streets(); else if (SAT.has(S.style)) checkTiles(); else say($('makeMsg'), ''); });
+async function streets() {
+  const want = S.style, name = liveStyle(want); if (streetsOpen(name)) return true;
+  say($('mapMsg'), 'Loading the street map.');
+  try { await openStreets(name); say($('mapMsg'), ''); if (S.style === want && !busy) paint(); return true; }
+  catch (e) { console.error(e); if (S.style === want) { $('style').querySelector(want === 'streets' ? '[data-v=atlas]' : '[data-v=night]').click(); say($('mapMsg'), 'The street map is not loading right now, so the map switched to a simpler one.', true); } return false; }
+}
+async function checkTiles() { await reel.ready(clock); if (SAT.has(S.style) && !tileState.loaded) { $('style').querySelector('[data-v=night]').click(); say($('makeMsg'), 'Satellite pictures are not loading right now, so the map switched to Night.', true); } }
 $('color').addEventListener('pick', () => rebuild());
 $('music').addEventListener('pick', () => { S.song = null; $('songName').textContent = 'Use my own song'; playSound(); });
 $('title').oninput = () => rebuild();
@@ -157,10 +170,12 @@ $('make').onclick = async () => {
   if (busy) { output?.cancel(); busy = false; return; }
   if (S.demo) { say($('makeMsg'), S.mode === 'file' ? 'Choose your Timeline file first, or type at least two cities.' : 'Add at least two cities first.', true); return; }
   stop(); turn++; $('done').hidden = true; $('make').textContent = 'Cancel'; $('bar').hidden = false; $('bar').value = 0;
+  count('reel-started');
   let lock; busy = true; const running = () => { if (!busy) throw Error('cancelled'); };
   try {
     await ensureVoice(); running(); rebuild();
-    say($('makeMsg'), 'Making your reel. Keep this page open.');
+    if (liveStyle(S.style)) { if (!await streets()) throw Error('streets'); streetsSharp(true); }
+    say($('makeMsg'), liveStyle(S.style) ? 'Making your reel. Street maps take a minute or two. Keep this page open.' : 'Making your reel. Keep this page open.');
     lock = await navigator.wakeLock?.request('screen').catch(() => null);
     const mb = await import('mediabunny'); if (!('VideoEncoder' in window)) throw Error('codec');
     let k = 1; if (!await mb.canEncodeVideo('avc', { width: W, height: H, bitrate: 8e6 })) { k = 2 / 3; if (!await mb.canEncodeVideo('avc', { width: 720, height: 1280, bitrate: 5e6 })) throw Error('codec'); }
@@ -180,25 +195,37 @@ $('make').onclick = async () => {
     if (url) URL.revokeObjectURL(url);
     file = new File([target.buffer], `${$('title').value.replace(/[^\w ]+/g, '').trim() || 'My year'}.mp4`, { type: 'video/mp4' }); url = URL.createObjectURL(file);
     $('result').src = url; $('save').href = url; $('save').download = file.name; $('share').hidden = !navigator.canShare?.({ files: [file] });
-    $('done').hidden = false; say($('makeMsg'), ''); $('done').scrollIntoView({ behavior: 'smooth' });
+    $('done').hidden = false; say($('makeMsg'), ''); count('reel-finished'); count('map-' + S.style); count('music-' + S.music); if (S.voiceOn && S.voice) count('voice-used'); $('done').scrollIntoView({ behavior: 'smooth' });
   } catch (e) {
     if (e.message === 'cancelled' || !busy) say($('makeMsg'), 'Cancelled.');
+    else if (e.message === 'streets') say($('makeMsg'), 'The street map did not load. Tap Make my reel to use the simpler map.', true);
     else if (e.message === 'voice') say($('makeMsg'), 'The voice did not load. Switch it off or try again.', true);
-    else { console.error(e); say($('makeMsg'), e.message === 'codec' ? 'This browser cannot make videos. Open this page in Chrome or Safari and update it if needed.' : 'The reel stopped partway. Close other tabs and try again, or pick a shorter length.', true); }
+    else { console.error(e); count(e.message === 'codec' ? 'reel-failed-old-browser' : 'reel-failed'); say($('makeMsg'), e.message === 'codec' ? 'This browser cannot make videos. Open this page in Chrome or Safari and update it if needed.' : 'The reel stopped partway. Close other tabs and try again, or pick a shorter length.', true); }
   }
-  busy = false; lock?.release?.(); $('make').textContent = 'Make my reel'; $('bar').hidden = true;
+  busy = false; streetsSharp(false); lock?.release?.(); $('make').textContent = 'Make my reel'; $('bar').hidden = true;
 };
-$('share').onclick = () => navigator.share({ files: [file] }).catch(() => {});
+$('save').onclick = () => count('reel-downloaded');
+$('share').onclick = () => { count('reel-shared'); navigator.share({ files: [file] }).catch(() => {}); };
 
 /* ---------- start ---------- */
 if (/Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent)) say($('makeMsg'), 'To save your reel, open this page in Safari or Chrome instead of inside the app.', true);
 try {
   const [c] = await Promise.all([loadCities(), loadMap('low'), document.fonts.load('800 40px Overpass'), document.fonts.load('500 40px Overpass')]);
   setCities(c);
-  const f = (n, cc) => c.find(x => x.name === n && x.cc === cc);
-  demoTrip = tripFromCities([['Lahore', 'PK', 0], ['Islamabad', 'PK', 1], ['Karachi', 'PK', 3], ['Dubai', 'AE', 4], ['Istanbul', 'TR', 6], ['Paris', 'FR', 7], ['London', 'GB', 8], ['Lahore', 'PK', 11]].map(([n, k, month]) => ({ city: f(n, k), month })).filter(s => s.city), 2026);
+  // the example trip stays inside the visitor's own country when there is one for it
+  const EX = {
+    PK: 'Lahore,Islamabad,Naran,Hunza,Skardu,Peshawar,Multan,Karachi,Lahore', IN: 'Delhi,Jaipur,Udaipur,Mumbai,Bengaluru,Chennai,Kolkata,Varanasi,Delhi',
+    US: 'New York City,Chicago,Denver,Las Vegas,Los Angeles,San Francisco,Seattle,Miami,New York City', GB: 'London,Bristol,Cardiff,Liverpool,Manchester,Edinburgh,Newcastle upon Tyne,Brighton,London'
+  };
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })();
+  const home = /Karachi/.test(tz) ? 'PK' : /Kolkata|Calcutta/.test(tz) ? 'IN' : /London/.test(tz) ? 'GB' : /New_York|Chicago|Denver|Los_Angeles|Phoenix|Detroit|Indiana/.test(tz) ? 'US' : '';
+  if (home === 'US' || home === 'GB') $('unit').value = 'mi';
+  const f = (n, cc) => c.find(x => x.name === n && (!cc || x.cc === cc));
+  const names = (EX[home] || 'London,Paris,Rome,Istanbul,Dubai,Bangkok,Tokyo,London').split(',');
+  demoTrip = tripFromCities(names.map((n, i) => ({ city: f(n, home), month: Math.round(i * 11 / (names.length - 1)) })).filter(s => s.city), 2026);
   rebuild(true);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; clock = reel.duration - 1; paint(); }
   requestAnimationFrame(loop);
+  if (liveStyle(S.style)) streets();
   loadMap('high').catch(() => {});
 } catch (e) { console.error(e); say($('fileMsg'), 'The map did not load. Refresh the page.', true); }

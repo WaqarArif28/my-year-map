@@ -34,6 +34,7 @@
         <label class="drop" id="drop"><input id="file" type="file" accept=".json,application/json"><strong>Choose your Timeline file</strong><span>Timeline.json or location-history.json</span></label>
         <p id="fileMsg" class="msg" role="status"></p>
         <label id="yearRow" class="row" hidden>Year <select id="year"></select></label>
+        <label id="homeRow" class="switch" hidden><input id="hideHome" type="checkbox" checked><span>Hide the streets around my home</span></label>
         <details><summary>How to get the file on iPhone</summary><ol>
           <li>Open Google Maps and tap your profile picture.</li><li>Tap Your Timeline.</li><li>Tap the three dots, then Location and privacy settings.</li><li>Tap Export Timeline data and save it to Files.</li><li>Come back here and choose that file.</li></ol></details>
         <details><summary>How to get the file on Android</summary><ol>
@@ -42,13 +43,13 @@
       </div>
       <div id="paneType" role="tabpanel" aria-labelledby="tabType" hidden>
         <label for="city">Add each place in the order you went</label>
-        <div class="combo"><input id="city" type="text" autocomplete="off" placeholder="Lahore" role="combobox" aria-expanded="false" aria-controls="hits"><ul id="hits" role="listbox" hidden></ul></div>
+        <div class="combo"><input id="city" type="text" autocomplete="off" placeholder="City or town" role="combobox" aria-expanded="false" aria-controls="hits"><ul id="hits" role="listbox" hidden></ul></div>
         <ol id="stops"></ol>
       </div>
     </section>
     <section>
       <h2>Look</h2>
-      <fieldset><legend>Map</legend><div class="chips maps" id="style"></div></fieldset>
+      <fieldset><legend>Map</legend><div class="chips maps" id="style"></div><p id="mapMsg" class="msg" role="status"></p></fieldset>
       <fieldset><legend>Route color</legend><div class="chips dots" id="color"></div></fieldset>
       <div class="grid">
         <label>Title <input id="title" type="text" maxlength="24" value="My 2026"></label>
@@ -75,12 +76,13 @@
       <h2>Your reel is ready</h2>
       <video id="result" controls playsinline></video>
       <div class="pair"><button type="button" id="share">Share or save</button><a id="save" class="button">Download MP4</a></div>
-      <p class="hint">Watch it once before posting, in case it shows a place you would rather keep private.</p>
+      <p class="hint">Watch it once before posting, especially with a street map. It can show your work, school or other places you visit often.</p>
     </section>
   </form>
 </main>
-<footer><p>Map data: Natural Earth and GeoNames. Satellite imagery: NASA Blue Marble. Voice: Kokoro. Not connected to Google or Instagram.</p></footer>
+<footer><p>Street maps: <a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://openmaptiles.org">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Map data: Natural Earth and GeoNames. Satellite imagery: NASA Blue Marble. Voice: Kokoro. Visits and button taps are counted anonymously with GoatCounter, never your places. Not connected to Google or Instagram.</p></footer>
 <script src="topojson.js"></script>
 <script type="module" src="app.js"></script>
+<script data-goatcounter="https://myyearmap.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>

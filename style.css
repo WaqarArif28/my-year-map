@@ -42,3 +42,5 @@ details{border-bottom:1px solid var(--line);padding:11px 0}summary{cursor:pointe
 #result{width:min(100%,300px);aspect-ratio:9/16;border-radius:16px;background:#000;display:block}.pair{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}#share{background:var(--sign);color:#fff;border-color:var(--sign)}
 footer{padding:20px 16px 40px;color:var(--soft);font-size:15px;max-width:1120px;margin:auto}
 @media(min-width:820px){main{grid-template-columns:340px minmax(0,1fr);gap:56px;padding-top:40px}.stage{position:sticky;top:20px;align-self:start}.screen,.transport{width:min(340px,calc((100vh - 110px)*9/16))}}
+footer a{color:inherit}
+.maps button[data-v=streets]{order:-2}.maps button[data-v=nightstreets]{order:-1}

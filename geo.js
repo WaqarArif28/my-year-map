@@ -114,11 +114,25 @@ export function parseTimeline(json) {
 }
 
 /* ---------- building the trip ---------- */
-export function tripFromTimeline(tl, year) {
+// The place with the most hours is home. The hidden circle is shifted at random so its middle does not give the address away.
+function hiddenZone(pts) {
+  const hrs = new Map(); let best = null, top = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (!a.visit || !b.visit || km(a, b) > 0.05) continue;
+    const k = a.lat.toFixed(3) + a.lng.toFixed(3), v = (hrs.get(k) || 0) + Math.min(b.t - a.t, 864e5); hrs.set(k, v);
+    if (v > top) { top = v; best = a; }
+  }
+  if (!best) return () => false;
+  const w = Math.random() * 6.283, d = 0.3 + Math.random() * 0.5, c = { lat: best.lat + Math.sin(w) * d / 111, lng: best.lng + Math.cos(w) * d / 111 / Math.cos(best.lat * R) };
+  return p => km(p, c) < 1.5;
+}
+export function tripFromTimeline(tl, year, { detail = false, hideHome = true } = {}) {
   const inYear = o => new Date(o.t).getFullYear() === year;
   const pts = tl.pts.filter(inYear);
   if (pts.length < 2) return null;
-  const hasVisits = pts.some(p => p.visit);
+  const hasVisits = pts.some(p => p.visit), hidden = detail && hideHome ? hiddenZone(pts) : () => false;
+  const local = p => ({ lat: p.lat, lng: p.lng, t: p.t, day: Math.floor((p.t - new Date(p.t).getTimezoneOffset() * 6e4) / 864e5) });
   // group the year into stays in one city and the travel between them
   let runs = [];
   for (const p of pts) {
@@ -137,6 +151,11 @@ export function tripFromTimeline(tl, year) {
   const path = [], stops = [];
   merged.forEach((r, i) => {
     if (isStay(r) || (r.city && (i === 0 || i === merged.length - 1))) {
+      const seen = detail ? r.pts.filter(p => !hidden(p)) : [];
+      if (seen.length > 1) {
+        stops.push({ i: path.length, city: r.city }); path.push(...seen.map(local)); stops.push({ i: path.length - 1, city: r.city });
+        return;
+      }
       const at = { lat: r.city.lat, lng: r.city.lng };
       path.push({ ...at, t: r.pts[0].t });
       stops.push({ i: path.length - 1, city: r.city });
@@ -147,7 +166,8 @@ export function tripFromTimeline(tl, year) {
   if (new Set(stops.map(s => s.city)).size < 2) {
     // a year in one place: show the local routes instead
     const c = stops[0]?.city || nearest(pts[0], true);
-    return finish(pts.map(p => ({ lat: p.lat, lng: p.lng, t: p.t })), [{ i: 0, city: c }, { i: pts.length - 1, city: c }], moved, false);
+    const open = pts.filter(p => !hidden(p)), use = (open.length > 1 ? open : pts).map(local);
+    return finish(use, [{ i: 0, city: c }, { i: use.length - 1, city: c }], moved, false);
   }
   return finish(path, stops, moved, false);
 }
@@ -165,13 +185,14 @@ function finish(src, stops, moved, typed) {
   const size = km({ lat: minLat, lng: minLng }, { lat: maxLat, lng: maxLng });
   const gap = Math.max(0.15, Math.min(6, size / 500));
   const keep = new Set(stops.map(s => s.i)); keep.add(src.length - 1);
+  let fine = 0.12; const near = src.filter(p => p.day != null).length; if (near > 7000) fine = 0.12 * near / 7000;
   const path = [], map = new Map();
   src.forEach((p, i) => {
     const q = path[path.length - 1];
-    if (q && !keep.has(i) && km(p, q) < gap) return;
+    if (q && !keep.has(i) && km(p, q) < (p.day != null ? fine : gap)) return;
     if (q) {
       const d = km(q, p);
-      if (d > 350) {
+      if (d > 500) {
         const n = Math.min(80, Math.ceil(d / 60));
         for (let k = 1; k < n; k++) path.push({ ...arc(q, p, k / n), t: q.t && p.t ? q.t + (p.t - q.t) * k / n : q.t, fly: true });
         p = { ...p, fly: true };
@@ -184,7 +205,8 @@ function finish(src, stops, moved, typed) {
   path.forEach((p, i) => {
     if (i) { const d = p.lng - path[i - 1].lng; if (d > 180) off -= 1; else if (d < -180) off += 1; }
     const m = merc(p.lat, p.lng); p.x = m.x + off; p.y = m.y;
-    p.d = i ? path[i - 1].d + km(path[i - 1], p) : 0;
+    const step = i ? km(path[i - 1], p) : 0;
+    p.d = i ? path[i - 1].d + step : 0; p.u = i ? path[i - 1].u + step * (p.day != null ? 0.08 : 1) : 0;
   });
   const st = [];
   for (const s of stops) {
@@ -209,7 +231,8 @@ function arc(a, b, f) {
 }
 // Too many stops for the length: keep the ones that change the route the most.
 export function pickStops(stops, max) {
-  const s = stops.slice();
+  const s = [];
+  for (const x of stops) { const q = s[s.length - 1]; if (q && q.city === x.city) q.out = x; else s.push({ ...x }); }
   while (s.length > Math.max(2, max)) {
     let bi = 1, bv = 1e9;
     for (let i = 1; i < s.length - 1; i++) {
@@ -219,5 +242,5 @@ export function pickStops(stops, max) {
     }
     s.splice(bi, 1);
   }
-  return s;
+  return s.flatMap(({ out, ...x }) => out ? [x, out] : [x]);
 }
